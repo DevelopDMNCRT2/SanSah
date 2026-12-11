@@ -17,6 +17,10 @@
           <button @click="abrirCotizaciones" class="text-gray-400 hover:text-brand-600 transition-colors" title="Cotizaciones guardadas">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
           </button>
+          <button @click="abrirEspera" class="relative text-gray-400 hover:text-brand-600 transition-colors" title="Cuentas en espera">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span v-if="ventasEnEspera.length" class="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F28C28] text-white text-[10px] font-bold flex items-center justify-center">{{ ventasEnEspera.length }}</span>
+          </button>
           <button @click="clearCart" class="text-gray-400 hover:text-error-500 transition-colors" title="Limpiar orden">
             <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
           </button>
@@ -471,6 +475,54 @@
         </div>
       </div>
 
+      <!-- Modal: Cuentas en espera -->
+      <div v-if="showEsperaModal" class="fixed inset-0 z-[1000000] flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-gray-900/40 backdrop-blur-sm" @click="showEsperaModal = false"></div>
+        <div class="relative w-full max-w-lg max-h-[85vh] flex flex-col bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 animate-modal-in">
+          <div class="p-4 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
+            <div>
+              <h3 class="text-lg font-bold text-gray-800 dark:text-white">Cuentas en espera</h3>
+              <p class="text-xs text-gray-500">Deja una cuenta guardada mientras atiendes a otro cliente.</p>
+            </div>
+            <button @click="showEsperaModal = false" class="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+          </div>
+
+          <!-- Poner la cuenta actual en espera -->
+          <div class="p-4 border-b border-gray-100 dark:border-gray-800 bg-gray-50/60 dark:bg-gray-800/30">
+            <template v-if="cart.length">
+              <label class="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1.5">
+                Cuenta actual: {{ cart.length }} producto(s) · {{ formatCurrency(subtotal) }}
+              </label>
+              <div class="flex gap-2">
+                <input v-model="nombreEspera" @keydown.enter.prevent="ponerEnEspera" type="text" placeholder="Nombre o seña del cliente (opcional)"
+                  class="flex-1 h-10 px-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-sm text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                <button @click="ponerEnEspera" class="shrink-0 px-4 h-10 rounded-lg bg-[#F28C28] hover:bg-[#D9771A] text-white text-sm font-bold transition-colors">Poner en espera</button>
+              </div>
+            </template>
+            <p v-else class="text-sm text-gray-500">La cuenta actual está vacía.</p>
+          </div>
+
+          <div class="flex-1 overflow-y-auto custom-scrollbar">
+            <p v-if="ventasEnEspera.length === 0" class="p-6 text-center text-sm text-gray-400">No hay cuentas en espera.</p>
+            <div v-for="v in ventasEnEspera" :key="v.id" class="px-4 py-3 border-b border-gray-50 dark:border-gray-800 flex items-center gap-3">
+              <div class="flex-1 min-w-0">
+                <p class="text-sm font-bold text-gray-800 dark:text-white truncate">{{ v.nombre }}</p>
+                <p class="text-xs text-gray-500 dark:text-gray-400 truncate">
+                  {{ v.cart.length }} producto(s) · desde las {{ new Date(v.creada).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }) }}
+                  <span v-if="v.cotizacion"> · {{ v.cotizacion.folio }}</span>
+                </p>
+              </div>
+              <span class="text-sm font-black text-gray-800 dark:text-white shrink-0">{{ formatCurrency(totalDe(v.cart)) }}</span>
+              <button @click="descartarEspera(v.id)" class="shrink-0 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-500 hover:text-error-500 hover:border-error-300">Descartar</button>
+              <button @click="retomarEspera(v.id)" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#2D5A5A] text-white text-xs font-semibold hover:bg-[#244a4a]">Retomar</button>
+            </div>
+          </div>
+          <p v-if="cart.length && ventasEnEspera.length" class="px-4 py-2 text-[11px] text-gray-500 border-t border-gray-100 dark:border-gray-800">
+            Al retomar otra cuenta, la cuenta actual se pone en espera automáticamente.
+          </p>
+        </div>
+      </div>
+
       <div v-if="showClearModal" class="fixed inset-0 z-[1000000] flex items-center justify-center p-4">
         <div class="absolute inset-0 bg-gray-900/40 backdrop-blur-sm" @click="showClearModal = false"></div>
         <div class="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden border border-gray-200 dark:border-gray-700 animate-modal-in text-center">
@@ -632,7 +684,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import axios from 'axios';
 import AdminLayout from '@/components/layout/AdminLayout.vue';
@@ -1020,9 +1072,14 @@ const fetchProductos = async () => {
 
 onMounted(() => {
   fetchProductos();
-  
+
+  // Recuperar la cuenta que estaba abierta (si se recargó la página o se cambió de sección)
+  restaurarCuentaActual();
+
   const pendingService = localStorage.getItem('sansah_pending_service');
   if (pendingService) {
+    // Llega un servicio de Taller: la cuenta que estaba abierta no se pierde, pasa a espera
+    if (cart.value.length) guardarCuentaActual();
     try {
       const srv = JSON.parse(pendingService);
       
@@ -1115,7 +1172,10 @@ const productoReal = (producto: any) =>
 
 // Series que todavía no están en otra línea del carrito
 const seriesLibres = (producto: any, variante: string | null, exceptoIndex = -1): string[] => {
-  const usadas = new Set(cart.value.filter((_, i) => i !== exceptoIndex).map(it => it.serie).filter(Boolean));
+  const usadas = new Set([
+    ...cart.value.filter((_, i) => i !== exceptoIndex).map(it => it.serie),
+    ...ventasEnEspera.value.flatMap(v => v.cart.map((it: any) => it.serie)), // apartadas en cuentas en espera
+  ].filter(Boolean));
   return seriesDisponibles(productoReal(producto), variante).filter(s => !usadas.has(s));
 };
 
@@ -1439,6 +1499,8 @@ const processPayment = async () => {
     };
     showPaymentModal.value = false;
     showConfirmationModal.value = true;
+    // Ya se cobró: que no reaparezca si se recarga antes de tocar "Nueva Venta"
+    localStorage.removeItem('sansah_pos_cuenta_actual');
   } catch (err: any) {
     console.error(err);
     alert(err.message || 'Ocurrió un error al procesar el pago.');
@@ -1450,6 +1512,102 @@ const processPayment = async () => {
 // ── Cotizaciones guardadas (issue #22) ──────────────────────────────────
 type CotizacionItem = { id: any; nombre: string; variante: string | null; variacion_id: any; precio: number; cantidad: number; imagen: string | null; es_servicio: boolean };
 const cotizacionActual = ref<{ id: number; folio: string; nombre: string | null; telefono: string | null } | null>(null);
+
+// ── Cuentas en espera ──
+// Permite pausar la cuenta de un cliente, cobrarle a otro y retomarla después.
+// Se guardan en este navegador (sobreviven a recargar la página).
+interface VentaEnEspera {
+  id: number;
+  nombre: string;
+  creada: string;
+  cart: any[];
+  cliente: { nombre: string; telefono: string };
+  cotizacion: typeof cotizacionActual.value;
+  orderNum: number;
+}
+const ESPERA_KEY = 'sansah_pos_en_espera';
+const leerEspera = (): VentaEnEspera[] => {
+  try { return JSON.parse(localStorage.getItem(ESPERA_KEY) || '[]'); } catch { return []; }
+};
+const ventasEnEspera = ref<VentaEnEspera[]>(leerEspera());
+watch(ventasEnEspera, (v) => localStorage.setItem(ESPERA_KEY, JSON.stringify(v)), { deep: true });
+
+const showEsperaModal = ref(false);
+const nombreEspera = ref('');
+
+const totalDe = (items: any[]) => items.reduce((sum, item) => sum + calcItemTotal(item), 0);
+
+const abrirEspera = () => {
+  nombreEspera.value = prefilledClientInfo.value.nombre || cotizacionActual.value?.nombre || '';
+  showEsperaModal.value = true;
+};
+
+// Guarda la cuenta actual en espera y deja el POS listo para otro cliente
+const guardarCuentaActual = (nombre?: string) => {
+  if (cart.value.length === 0) return;
+  const hora = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  ventasEnEspera.value.push({
+    id: Date.now(),
+    nombre: (nombre || '').trim() || prefilledClientInfo.value.nombre || cotizacionActual.value?.nombre || `Cuenta de las ${hora}`,
+    creada: new Date().toISOString(),
+    cart: cart.value,
+    cliente: { ...prefilledClientInfo.value },
+    cotizacion: cotizacionActual.value,
+    orderNum: currentOrderNum.value,
+  });
+  cart.value = [];
+  cotizacionActual.value = null;
+  prefilledClientInfo.value = { nombre: '', telefono: '' };
+  currentOrderNum.value = Math.floor(Math.random() * 9000) + 1000;
+};
+
+const ponerEnEspera = () => {
+  if (cart.value.length === 0) return;
+  guardarCuentaActual(nombreEspera.value);
+  nombreEspera.value = '';
+  showEsperaModal.value = false;
+  showToast('⏸ Cuenta en espera. Ya puedes atender a otro cliente.');
+};
+
+const retomarEspera = (id: number) => {
+  const v = ventasEnEspera.value.find(x => x.id === id);
+  if (!v) return;
+  // Si hay una cuenta abierta, no se pierde: pasa a espera
+  if (cart.value.length) guardarCuentaActual();
+  ventasEnEspera.value = ventasEnEspera.value.filter(x => x.id !== id);
+  // Usar los datos de producto actuales (precio, stock, series)
+  cart.value = v.cart.map((item: any) => ({ ...item, producto: productoReal(item.producto) }));
+  prefilledClientInfo.value = { ...v.cliente };
+  cotizacionActual.value = v.cotizacion;
+  currentOrderNum.value = v.orderNum;
+  showEsperaModal.value = false;
+  showToast(`▶ Retomada: ${v.nombre}`);
+};
+
+// La cuenta abierta también se guarda en este navegador para no perderla al recargar
+const CUENTA_KEY = 'sansah_pos_cuenta_actual';
+const restaurarCuentaActual = () => {
+  try {
+    const c = JSON.parse(localStorage.getItem(CUENTA_KEY) || 'null');
+    if (!c || !Array.isArray(c.cart) || c.cart.length === 0) return;
+    cart.value = c.cart;
+    prefilledClientInfo.value = c.cliente || { nombre: '', telefono: '' };
+    cotizacionActual.value = c.cotizacion || null;
+    if (c.orderNum) currentOrderNum.value = c.orderNum;
+  } catch { /* cuenta guardada inválida: se ignora */ }
+};
+watch([cart, prefilledClientInfo, cotizacionActual, currentOrderNum], () => {
+  if (cart.value.length === 0) { localStorage.removeItem(CUENTA_KEY); return; }
+  localStorage.setItem(CUENTA_KEY, JSON.stringify({
+    cart: cart.value, cliente: prefilledClientInfo.value, cotizacion: cotizacionActual.value, orderNum: currentOrderNum.value,
+  }));
+}, { deep: true });
+
+const descartarEspera = (id: number) => {
+  const v = ventasEnEspera.value.find(x => x.id === id);
+  if (!v || !window.confirm(`¿Descartar la cuenta "${v.nombre}"? Se borran sus productos.`)) return;
+  ventasEnEspera.value = ventasEnEspera.value.filter(x => x.id !== id);
+};
 const showCotizacionesModal = ref(false);
 const cotizaciones = ref<any[]>([]);
 const cotizacionesQuery = ref('');
