@@ -321,6 +321,7 @@
 </template>
 
 <script setup>
+import { productMatches } from '@/utils/productSearch';
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminLayout from '@/components/layout/AdminLayout.vue'
@@ -444,9 +445,7 @@ const onSearchInput = (index) => {
   }
 
   // Filter local catalog by similarity
-  item.searchResults = catalogProducts.value.filter(p => 
-    (p.nombre || '').toLowerCase().includes(q)
-  ).slice(0, 8)
+  item.searchResults = catalogProducts.value.filter(p => productMatches(p, q)).slice(0, 8)
   item.showDropdown = true
 }
 

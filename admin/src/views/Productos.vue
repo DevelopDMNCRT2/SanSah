@@ -52,7 +52,7 @@
             </select>
             <div class="relative">
               <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input v-model="busqueda" type="text" placeholder="Buscar productos..."
+              <input v-model="busqueda" type="text" placeholder="Buscar por nombre, SKU, código o serie..."
                 class="pl-9 pr-4 py-2 h-9 rounded-lg border border-gray-200 dark:border-gray-700 bg-transparent text-sm text-gray-700 dark:text-gray-300 focus:outline-none focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 w-56" />
             </div>
           </div>
@@ -94,7 +94,10 @@
                 <!-- Nombre -->
                 <td class="px-5 py-4 sm:px-6 min-w-[180px]">
                   <p class="font-semibold text-gray-800 text-theme-sm dark:text-white/90">{{ p.nombre }}</p>
-                  <p class="text-xs text-gray-400 dark:text-gray-500 mt-0.5 font-mono">{{ p.slug }}</p>
+                  <p class="text-xs text-gray-400 dark:text-gray-500 mt-0.5 font-mono">
+                    <span v-if="p.sku" class="text-gray-600 dark:text-gray-300">SKU {{ p.sku }} · </span>{{ p.slug }}
+                  </p>
+                  <p v-if="p.series && p.series.length" class="text-[11px] text-brand-600 dark:text-brand-400 mt-0.5">{{ p.series.length }} serie(s) disponible(s)</p>
                 </td>
                 <!-- Precio -->
                 <td class="px-5 py-4 sm:px-6">
@@ -335,6 +338,7 @@
 </template>
 
 <script setup>
+import { productMatches } from '@/utils/productSearch';
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import axios from 'axios';
@@ -393,7 +397,7 @@ const productosFiltrados = computed(() => {
   if (filtroTienda.value !== 'todas') lista = lista.filter(p => (p.tienda || 'General') === filtroTienda.value);
   if (filtroActivo.value === 'publico')   lista = lista.filter(p => p.es_publico);
   if (filtroActivo.value === 'borrador')  lista = lista.filter(p => !p.es_publico);
-  if (busqueda.value) lista = lista.filter(p => p.nombre.toLowerCase().includes(busqueda.value.toLowerCase()));
+  if (busqueda.value) lista = lista.filter(p => productMatches(p, busqueda.value));
   return lista;
 });
 

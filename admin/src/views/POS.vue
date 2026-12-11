@@ -49,10 +49,17 @@
               </div>
             </div>
             <!-- Selected variables -->
-            <div v-if="item.variacionSeleccionada" class="mt-1.5 pl-12 flex flex-wrap gap-1">
-              <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-brand-50 dark:bg-brand-500/10 text-[10px] font-medium text-brand-700 dark:text-brand-400 ring-1 ring-brand-200 dark:ring-brand-500/20">
+            <div v-if="item.variacionSeleccionada || item.serie" class="mt-1.5 pl-12 flex flex-wrap items-center gap-1">
+              <span v-if="item.variacionSeleccionada" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-brand-50 dark:bg-brand-500/10 text-[10px] font-medium text-brand-700 dark:text-brand-400 ring-1 ring-brand-200 dark:ring-brand-500/20">
                 {{ item.variacionSeleccionada.valor }}
               </span>
+              <!-- Número de serie de la bicicleta -->
+              <label v-if="item.serie" class="inline-flex items-center gap-1 text-[10px] text-gray-500">
+                Serie
+                <select v-model="item.serie" class="h-6 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-1 text-[10px] font-mono text-gray-800 dark:text-gray-200 focus:outline-none focus:border-brand-500">
+                  <option v-for="s in opcionesSerie(item, index)" :key="s" :value="s">{{ s }}</option>
+                </select>
+              </label>
             </div>
           </div>
         </div>
@@ -106,7 +113,7 @@
               <!-- Search -->
               <div class="relative">
                 <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input v-model="busquedaPOS" type="text" placeholder="Buscar producto..."
+                <input v-model="busquedaPOS" type="text" placeholder="Buscar por nombre, SKU, código o serie..."
                   class="pl-8 pr-3 py-1.5 h-9 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-700 dark:text-gray-300 focus:outline-none focus:border-brand-300 focus:ring-2 focus:ring-brand-500/10 w-44" />
               </div>
               <!-- Toggle prices -->
@@ -248,16 +255,16 @@
     <Teleport to="body">
       <div v-if="showPaymentModal" class="fixed inset-0 z-[999999] flex items-center justify-center p-4">
         <div class="absolute inset-0 bg-gray-900/40 backdrop-blur-sm" @click="closePaymentModal"></div>
-        <div class="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md flex flex-col border border-gray-200 dark:border-gray-700 animate-modal-in">
+        <div class="relative bg-white dark:bg-gray-900 rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col border border-gray-200 dark:border-gray-700 animate-modal-in">
 
           <!-- Header -->
-          <div class="p-5 border-b border-gray-100 dark:border-gray-800 rounded-t-2xl">
+          <div class="p-5 border-b border-gray-100 dark:border-gray-800 rounded-t-2xl shrink-0">
             <h3 class="text-lg font-bold text-gray-800 dark:text-white">Cobrar Orden</h3>
             <p class="text-sm text-gray-500 mt-0.5">Completa los datos para procesar el pago</p>
           </div>
 
-          <!-- Body -->
-          <div class="p-5 space-y-5">
+          <!-- Body (con scroll si no cabe en pantalla) -->
+          <div class="p-5 space-y-5 overflow-y-auto min-h-0">
             <!-- Resumen -->
             <div class="rounded-xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800 p-4">
               <div class="flex justify-between text-sm mb-1">
@@ -273,7 +280,7 @@
             <!-- Método de pago -->
             <div>
               <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-400">Método de Pago</label>
-              <div class="grid grid-cols-3 gap-3">
+              <div class="grid grid-cols-4 gap-2">
                 <button v-for="method in paymentMethods" :key="method.value"
                   @click="paymentData.method = method.value"
                   :class="paymentData.method === method.value
@@ -283,6 +290,45 @@
                   <div :class="paymentData.method === method.value ? 'text-brand-500' : 'text-gray-400 dark:text-gray-500'" class="w-6 h-6 shrink-0 flex items-center justify-center" v-html="method.svg"></div>
                   <span class="text-xs font-semibold">{{ method.label }}</span>
                 </button>
+              </div>
+            </div>
+
+            <!-- Pago dividido: cuánto en cada método -->
+            <div v-if="paymentData.method === 'dividido'" class="space-y-2">
+              <div v-for="m in metodosSimples" :key="m.value" class="flex items-center gap-3">
+                <span class="w-28 text-sm text-gray-600 dark:text-gray-400">{{ m.label }}</span>
+                <div class="relative flex-1">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+                  <input v-model="paymentData.split[m.value]" type="number" min="0" step="0.01" placeholder="0.00"
+                    class="w-full h-10 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent pl-7 pr-3 text-sm text-right text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20" />
+                </div>
+                <button type="button" @click="completarCon(m.value)" class="text-[11px] font-semibold text-brand-600 hover:underline whitespace-nowrap" title="Poner aquí lo que falta">Resto</button>
+              </div>
+              <p class="text-xs text-right font-semibold" :class="Math.abs(faltaPorAsignar) < 0.01 ? 'text-green-600' : 'text-orange-600'">
+                {{ Math.abs(faltaPorAsignar) < 0.01 ? 'Pago completo' : faltaPorAsignar > 0 ? `Falta asignar ${formatCurrency(faltaPorAsignar)}` : `Sobran ${formatCurrency(-faltaPorAsignar)}` }}
+              </p>
+            </div>
+
+            <!-- Efectivo: cuánto entrega el cliente y cuánto cambio se da -->
+            <div v-if="efectivoACobrar > 0" class="rounded-xl border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+              <div class="flex items-center gap-3">
+                <label class="w-28 text-sm font-medium text-gray-700 dark:text-gray-300">Recibe</label>
+                <div class="relative flex-1">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
+                  <input v-model="paymentData.recibido" type="number" min="0" step="0.01" :placeholder="efectivoACobrar.toFixed(2)"
+                    class="w-full h-11 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent pl-7 pr-3 text-base font-bold text-right text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20" />
+                </div>
+              </div>
+              <div class="flex flex-wrap justify-end gap-1.5">
+                <button v-for="b in billetesSugeridos" :key="b" type="button" @click="paymentData.recibido = String(b)"
+                  class="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700 text-xs font-semibold text-gray-600 dark:text-gray-300 hover:border-brand-500 hover:text-brand-600">
+                  {{ formatCurrency(b) }}
+                </button>
+              </div>
+              <div class="flex justify-between items-center pt-2 border-t border-gray-100 dark:border-gray-800">
+                <span class="text-sm text-gray-500">Efectivo a cobrar {{ formatCurrency(efectivoACobrar) }}</span>
+                <span v-if="recibidoInsuficiente" class="text-sm font-bold text-error-500">Faltan {{ formatCurrency(efectivoACobrar - recibidoNum) }}</span>
+                <span v-else class="text-lg font-black text-green-600">Cambio {{ formatCurrency(cambioCalculado) }}</span>
               </div>
             </div>
 
@@ -322,11 +368,11 @@
           </div>
 
           <!-- Footer -->
-          <div class="p-5 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30 flex gap-3 rounded-b-2xl">
+          <div class="p-5 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/30 flex gap-3 rounded-b-2xl shrink-0">
             <button @click="closePaymentModal" class="flex-1 py-3 rounded-xl border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 font-semibold text-sm hover:bg-gray-100 dark:hover:bg-gray-800 transition-all">Cancelar</button>
             <button @click="processPayment"
-              :disabled="!paymentData.method || isProcessingPayment"
-              :class="paymentData.method && !isProcessingPayment ? 'bg-[#2D5A5A] hover:bg-[#244a4a] shadow-md active:scale-[0.98]' : 'bg-gray-300 dark:bg-gray-700 cursor-not-allowed'"
+              :disabled="!pagoValido || isProcessingPayment"
+              :class="pagoValido && !isProcessingPayment ? 'bg-[#2D5A5A] hover:bg-[#244a4a] shadow-md active:scale-[0.98]' : 'bg-gray-300 dark:bg-gray-700 cursor-not-allowed'"
               class="flex-1 py-3 rounded-xl text-white font-bold text-sm transition-all flex items-center justify-center gap-2">
               <div v-if="isProcessingPayment" class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></div>
               <svg v-else class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -356,6 +402,20 @@
               <div class="flex justify-between text-sm">
                 <span class="text-gray-500">Pago</span>
                 <span class="font-medium text-gray-800 dark:text-white">{{ confirmedOrder.methodLabel }}</span>
+              </div>
+              <template v-if="confirmedOrder.pagos.length > 1">
+                <div v-for="pg in confirmedOrder.pagos" :key="pg.metodo" class="flex justify-between text-xs pl-3">
+                  <span class="text-gray-500">{{ pg.metodo }}</span>
+                  <span class="text-gray-700 dark:text-gray-300">{{ formatCurrency(pg.monto) }}</span>
+                </div>
+              </template>
+              <div v-if="confirmedOrder.recibido != null" class="flex justify-between text-sm">
+                <span class="text-gray-500">Recibido</span>
+                <span class="font-medium text-gray-800 dark:text-white">{{ formatCurrency(confirmedOrder.recibido) }}</span>
+              </div>
+              <div v-if="confirmedOrder.cambio != null" class="flex justify-between text-sm">
+                <span class="text-gray-500">Cambio</span>
+                <span class="font-black text-green-600">{{ formatCurrency(confirmedOrder.cambio) }}</span>
               </div>
               <div class="pt-2 border-t border-gray-200 dark:border-gray-700 flex justify-between">
                 <span class="font-bold text-gray-800 dark:text-white">Total</span>
@@ -580,6 +640,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { SANSAH_LOGO_B64, SANSAH_COLORS } from '@/utils/pdfBrand';
 import { printThermalTicket, type TicketItem } from '@/utils/thermalTicketPdf';
+import { productMatches, findByCode, seriesDisponibles } from '@/utils/productSearch';
 import { useAuth } from '@/composables/useAuth';
 
 const router = useRouter();
@@ -607,10 +668,7 @@ let toastTimeout: any = null;
 const linkFilteredProducts = computed(() => {
   if (!linkSearchQuery.value.trim()) return productos.value.slice(0, 8);
   const q = linkSearchQuery.value.toLowerCase().trim();
-  return productos.value.filter((p: any) =>
-    p.nombre?.toLowerCase().includes(q) ||
-    (p.marca && p.marca.toLowerCase().includes(q))
-  ).slice(0, 10);
+  return productos.value.filter((p: any) => productMatches(p, q)).slice(0, 10);
 });
 
 const showToast = (msg: string) => {
@@ -673,26 +731,16 @@ const processScannedCode = (rawCode: string) => {
   if (!rawCode) return;
   const cleanCode = rawCode.trim().toLowerCase();
 
-  // 1. Search if barcode matches a specific variation
-  let foundVar: any = null;
-  let foundProductWithVar: any = null;
+  // Busca por código de barras, SKU o número de serie (de producto o variante)
+  const match = findByCode(productos.value, cleanCode);
 
-  for (const p of productos.value) {
-    if (p.variaciones && p.variaciones.length > 0) {
-      const v = p.variaciones.find((v: any) => v.codigo_barras && v.codigo_barras.trim().toLowerCase() === cleanCode);
-      if (v) {
-        foundProductWithVar = p;
-        foundVar = v;
-        break;
-      }
-    }
-  }
-
-  if (foundVar && foundProductWithVar) {
-    const ok = addVariationToCart(foundProductWithVar, foundVar);
+  if (match && match.variacion) {
+    const foundProductWithVar = match.producto;
+    const foundVar = match.variacion;
+    const ok = addVariationToCart(foundProductWithVar, foundVar, match.serie);
     if (ok) {
       playBeep(true);
-      showToast(`✓ Agregado: ${foundProductWithVar.nombre} (${foundVar.valor})`);
+      showToast(`✓ Agregado: ${foundProductWithVar.nombre} (${foundVar.valor})${match.serie ? ` · Serie ${match.serie}` : ''}`);
       scannedProductSuccess.value = foundProductWithVar;
       barcodeNotFoundCode.value = '';
       barcodeInputValue.value = '';
@@ -703,12 +751,18 @@ const processScannedCode = (rawCode: string) => {
     return;
   }
 
-  // 2. Search product by barcode, id, or serial number
-  const found = productos.value.find((p: any) =>
-    (p.codigo_barras && p.codigo_barras.trim().toLowerCase() === cleanCode) ||
-    p.id?.toString() === cleanCode ||
-    (p.numero_serie && p.numero_serie.trim().toLowerCase() === cleanCode)
-  );
+  const found = match ? match.producto : null;
+  if (found && match?.serie) {
+    if (addToCartDirect(found, match.serie)) {
+      playBeep(true);
+      showToast(`✓ Agregado: ${found.nombre} · Serie ${match.serie}`);
+      scannedProductSuccess.value = found;
+      barcodeNotFoundCode.value = '';
+      barcodeInputValue.value = '';
+      nextTick(() => barcodeInputRef.value?.focus());
+    }
+    return;
+  }
 
   if (found) {
     if (isOutOfStock(found)) {
@@ -829,7 +883,12 @@ const selectedVariacion = ref<any>(null);
 const showPaymentModal = ref(false);
 const showConfirmationModal = ref(false);
 const showClearModal = ref(false);
-const paymentData = ref({ method: '', nombre: '', telefono: '' });
+const pagoVacio = () => ({
+  method: '', nombre: '', telefono: '',
+  recibido: '',                                              // efectivo que entrega el cliente
+  split: { efectivo: '', tarjeta: '', transferencia: '' } as Record<string, string>, // pago dividido
+});
+const paymentData = ref(pagoVacio());
 const prefilledClientInfo = ref({ nombre: '', telefono: '' });
 const isProcessingPayment = ref(false);
 const confirmedOrder = ref<{
@@ -840,6 +899,9 @@ const confirmedOrder = ref<{
   cliente: string;
   fecha: string;
   items: TicketItem[];
+  pagos: { metodo: string; monto: number }[];
+  recibido: number | null;
+  cambio: number | null;
 }>({
   orderNum: 0,
   methodLabel: '',
@@ -847,13 +909,84 @@ const confirmedOrder = ref<{
   subtotal: 0,
   cliente: '',
   fecha: '',
-  items: []
+  items: [],
+  pagos: [],
+  recibido: null,
+  cambio: null,
 });
 const paymentMethods = [
   { value: 'efectivo', label: 'Efectivo', svg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0 1 15.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 0 1 3 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 0 0-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 0 1-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 0 0 3 15h-.75M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm3 0h.008v.008H18V10.5Zm-12 0h.008v.008H6V10.5Z"/></svg>` },
   { value: 'tarjeta', label: 'Tarjeta', svg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-5.625-12h17.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125H3.375a1.125 1.125 0 0 1-1.125-1.125V4.875c0-.621.504-1.125 1.125-1.125Z"/></svg>` },
   { value: 'transferencia', label: 'Transferencia', svg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0 0 12 9.75c-2.551 0-5.053.2-7.5.582V21M3 21h18M12 6.75h.008v.008H12V6.75Z"/></svg>` }
 ];
+// Los tres métodos reales (sin "Dividido")
+const metodosSimples = paymentMethods.slice(0, 3);
+paymentMethods.push({
+  value: 'dividido', label: 'Dividido',
+  svg: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6a7.5 7.5 0 1 0 7.5 7.5h-7.5V6Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0 0 13.5 3v7.5Z"/></svg>`,
+});
+
+const redondear = (n: number) => Math.round(n * 100) / 100;
+const num = (v: unknown) => parseFloat(String(v ?? '')) || 0;
+
+const totalSplit = computed(() =>
+  redondear(metodosSimples.reduce((acc, m) => acc + num(paymentData.value.split[m.value]), 0)));
+const faltaPorAsignar = computed(() => redondear(subtotal.value - totalSplit.value));
+
+// Pon en un método lo que falta para completar el total
+const completarCon = (metodo: string) => {
+  const actual = num(paymentData.value.split[metodo]);
+  const resto = redondear(actual + faltaPorAsignar.value);
+  paymentData.value.split[metodo] = resto > 0 ? resto.toFixed(2) : '';
+};
+
+// Cuánto se cobra en efectivo (todo, si el método es efectivo; la parte, si es dividido)
+const efectivoACobrar = computed(() => {
+  if (paymentData.value.method === 'efectivo') return redondear(subtotal.value);
+  if (paymentData.value.method === 'dividido') return redondear(num(paymentData.value.split.efectivo));
+  return 0;
+});
+// Si no se captura lo recibido, se toma como pago exacto
+const recibidoNum = computed(() =>
+  paymentData.value.recibido === '' ? efectivoACobrar.value : redondear(num(paymentData.value.recibido)));
+const recibidoInsuficiente = computed(() => recibidoNum.value + 0.001 < efectivoACobrar.value);
+const cambioCalculado = computed(() => redondear(Math.max(0, recibidoNum.value - efectivoACobrar.value)));
+
+// Billetes sugeridos para cobrar rápido en efectivo
+const billetesSugeridos = computed(() => {
+  const t = efectivoACobrar.value;
+  if (t <= 0) return [];
+  const opciones = new Set<number>([t]);
+  for (const b of [50, 100, 200, 500, 1000]) {
+    const redondeo = Math.ceil(t / b) * b;
+    if (redondeo > t) opciones.add(redondeo);
+  }
+  return Array.from(opciones).sort((a, b) => a - b).slice(0, 5);
+});
+
+const pagoValido = computed(() => {
+  const m = paymentData.value.method;
+  if (!m) return false;
+  if (m === 'dividido') {
+    const partes = metodosSimples.filter(x => num(paymentData.value.split[x.value]) > 0).length;
+    if (partes === 0 || Math.abs(faltaPorAsignar.value) >= 0.01) return false;
+  }
+  if (efectivoACobrar.value > 0 && recibidoInsuficiente.value) return false;
+  return true;
+});
+
+// Desglose que se guarda en la venta y se imprime en el ticket
+const desglosePagos = (): { metodo: string; monto: number }[] => {
+  const m = paymentData.value.method;
+  if (m === 'dividido') {
+    return metodosSimples
+      .map(x => ({ metodo: x.label, monto: redondear(num(paymentData.value.split[x.value])) }))
+      .filter(p => p.monto > 0);
+  }
+  const label = paymentMethods.find(x => x.value === m)?.label || 'Efectivo';
+  return [{ metodo: label, monto: redondear(subtotal.value) }];
+};
+
 
 // ── Categories ──
 const categorias = computed(() => {
@@ -867,8 +1000,7 @@ const productosFiltrados = computed(() => {
     lista = lista.filter(p => (p.tienda || 'General') === activeCategoria.value);
   }
   if (busquedaPOS.value.trim()) {
-    const q = busquedaPOS.value.toLowerCase();
-    lista = lista.filter(p => p.nombre.toLowerCase().includes(q));
+    lista = lista.filter(p => productMatches(p, busquedaPOS.value));
   }
   return lista;
 });
@@ -976,12 +1108,46 @@ const handleProductClick = (producto: any) => {
   }
 };
 
+// ── Números de serie ──
+// Producto del catálogo (los items de Taller/cotización traen un objeto parcial)
+const productoReal = (producto: any) =>
+  productos.value.find((p: any) => p.id === producto.id) || producto;
+
+// Series que todavía no están en otra línea del carrito
+const seriesLibres = (producto: any, variante: string | null, exceptoIndex = -1): string[] => {
+  const usadas = new Set(cart.value.filter((_, i) => i !== exceptoIndex).map(it => it.serie).filter(Boolean));
+  return seriesDisponibles(productoReal(producto), variante).filter(s => !usadas.has(s));
+};
+
+const opcionesSerie = (item: any, index: number): string[] =>
+  Array.from(new Set([item.serie, ...seriesLibres(item.producto, item.variacionSeleccionada?.valor || null, index)]));
+
+const manejaSeries = (producto: any, variante: string | null) =>
+  seriesDisponibles(productoReal(producto), variante).length > 0;
+
+// Cada bicicleta con serie va en su propia línea, con su número de serie
+const agregarConSerie = (producto: any, variacion: any, serie?: string | null): boolean => {
+  const libres = seriesLibres(producto, variacion?.valor || null);
+  const elegida = serie ? (libres.includes(serie) ? serie : null) : libres[0];
+  if (!elegida) {
+    playBeep(false);
+    showToast(serie ? `⚠️ La serie ${serie} ya está en la cuenta` : `⚠️ No quedan números de serie disponibles de "${producto.nombre}"`);
+    return false;
+  }
+  cart.value.push({ producto, cantidad: 1, variacionSeleccionada: variacion || null, serie: elegida });
+  return true;
+};
+
 // ── Add to cart without variables ──
-const addToCartDirect = (producto: any) => {
+const addToCartDirect = (producto: any, serie?: string | null): boolean => {
   if (isOutOfStock(producto)) {
     playBeep(false);
     showToast(`⚠️ Producto sin existencias`);
-    return;
+    return false;
+  }
+
+  if (!producto.es_servicio && manejaSeries(producto, null)) {
+    return agregarConSerie(producto, null, serie);
   }
 
   const existing = cart.value.find(
@@ -992,7 +1158,7 @@ const addToCartDirect = (producto: any) => {
   if (!producto.es_servicio && existing && existing.cantidad >= currentStock) {
     playBeep(false);
     showToast(`⚠️ Límite de existencias alcanzado (${currentStock} disponibles)`);
-    return;
+    return false;
   }
 
   if (existing) {
@@ -1000,14 +1166,19 @@ const addToCartDirect = (producto: any) => {
   } else {
     cart.value.push({ producto, cantidad: 1, variacionSeleccionada: null });
   }
+  return true;
 };
 
-const addVariationToCart = (producto: any, variacion: any): boolean => {
+const addVariationToCart = (producto: any, variacion: any, serie?: string | null): boolean => {
   const varStock = Number(variacion.stock) || 0;
   if (!producto.es_servicio && varStock <= 0) {
     playBeep(false);
     showToast(`⚠️ Variación agotada: "${producto.nombre} - ${variacion.valor}"`);
     return false;
+  }
+
+  if (!producto.es_servicio && manejaSeries(producto, variacion.valor)) {
+    return agregarConSerie(producto, variacion, serie);
   }
 
   const existing = cart.value.find(
@@ -1052,6 +1223,12 @@ const updateQty = (index: number, delta: number) => {
   const item = cart.value[index];
   if (!item) return;
 
+  if (delta > 0 && item.serie) {
+    // Otra unidad = otra bicicleta con su propia serie
+    agregarConSerie(item.producto, item.variacionSeleccionada, null);
+    return;
+  }
+
   if (delta > 0 && !item.producto.es_servicio) {
     // Los items que vienen de Taller traen un objeto parcial: buscamos el producto real del catálogo
     const real = productos.value.find((p: any) => p.id === item.producto.id);
@@ -1087,6 +1264,16 @@ const confirmClearCart = () => {
   showClearModal.value = false;
   cotizacionActual.value = null;
   prefilledClientInfo.value = { nombre: '', telefono: '' };
+};
+
+// SKU de la línea: el de la variante si tiene, si no el del producto
+const skuDe = (item: any): string | null => {
+  const real = productoReal(item.producto);
+  if (item.variacionSeleccionada) {
+    const v = (real.variaciones || []).find((v: any) => v.id === item.variacionSeleccionada.id || v.valor === item.variacionSeleccionada.valor);
+    if (v?.sku) return v.sku;
+  }
+  return real.sku || null;
 };
 
 const calcItemTotal = (item: any) => {
@@ -1142,10 +1329,10 @@ const cerrarSugerencias = () => {
 // ── Payment Modal Logic ──
 const openPaymentModal = () => {
   if (cart.value.length === 0) return;
-  paymentData.value = { 
-    method: '', 
-    nombre: prefilledClientInfo.value.nombre || '', 
-    telefono: prefilledClientInfo.value.telefono || '' 
+  paymentData.value = {
+    ...pagoVacio(),
+    nombre: prefilledClientInfo.value.nombre || '',
+    telefono: prefilledClientInfo.value.telefono || '',
   };
   showPaymentModal.value = true;
 };
@@ -1155,10 +1342,14 @@ const closePaymentModal = () => {
 };
 
 const processPayment = async () => {
-  if (!paymentData.value.method) return;
+  if (!pagoValido.value) return;
   isProcessingPayment.value = true;
   
   const method = paymentMethods.find(m => m.value === paymentData.value.method);
+  const pagos = desglosePagos();
+  const metodoLabel = pagos.length > 1 ? `Mixto (${pagos.map(p => p.metodo).join(' + ')})` : (pagos[0]?.metodo || method?.label || 'Efectivo');
+  const recibido = efectivoACobrar.value > 0 ? recibidoNum.value : null;
+  const cambio = efectivoACobrar.value > 0 ? cambioCalculado.value : null;
   
   try {
     const orderItems = cart.value.map(item => ({
@@ -1166,7 +1357,9 @@ const processPayment = async () => {
       variante: item.variacionSeleccionada?.valor || null,
       cantidad: item.cantidad,
       precio: item.variacionSeleccionada ? item.variacionSeleccionada.precio : item.producto.precio,
-      imagen: item.producto.imagen_url || null
+      imagen: item.producto.imagen_url || null,
+      sku: skuDe(item),
+      serie: item.serie || null,
     }));
 
     const finalTotal = subtotal.value;
@@ -1184,7 +1377,10 @@ const processPayment = async () => {
       estado: "Completado",
       envio: 0,
       total: finalTotal,
-      metodo_pago: method?.label || 'Efectivo',
+      metodo_pago: metodoLabel,
+      pagos,
+      recibido,
+      cambio,
       canal_venta: "POS",
       items: orderItems
     };
@@ -1218,7 +1414,10 @@ const processPayment = async () => {
     const clientName = paymentData.value.nombre?.trim() || 'Público General';
     confirmedOrder.value = {
       orderNum: savedOrder.orden,
-      methodLabel: method?.label || 'Efectivo',
+      methodLabel: metodoLabel,
+      pagos,
+      recibido,
+      cambio,
       total: finalTotal,
       subtotal: subtotal.value,
       cliente: clientName !== 'Mostrador' ? clientName : 'Público General',
@@ -1230,6 +1429,8 @@ const processPayment = async () => {
         return {
           nombre: item.producto.nombre,
           variante: item.variacionSeleccionada ? item.variacionSeleccionada.valor : undefined,
+          sku: skuDe(item) || undefined,
+          serie: item.serie || undefined,
           cantidad: item.cantidad,
           precio: unitario,
           subtotal: unitario * item.cantidad,
@@ -1434,6 +1635,9 @@ const imprimirTicketVenta = () => {
     fecha: confirmedOrder.value.fecha,
     cliente: confirmedOrder.value.cliente,
     metodoPago: confirmedOrder.value.methodLabel,
+    pagos: confirmedOrder.value.pagos,
+    recibido: confirmedOrder.value.recibido,
+    cambio: confirmedOrder.value.cambio,
     canal: 'POS / Mostrador',
     items: confirmedOrder.value.items,
     subtotal: confirmedOrder.value.subtotal,
@@ -1446,7 +1650,7 @@ const closeConfirmationModal = () => {
   cart.value = [];
   cotizacionActual.value = null;
   currentOrderNum.value = Math.floor(Math.random() * 9000) + 1000;
-  paymentData.value = { method: '', nombre: '', telefono: '' };
+  paymentData.value = pagoVacio();
   clienteSeleccionado.value = null;
   prefilledClientInfo.value = { nombre: '', telefono: '' };
   fetchProductos();

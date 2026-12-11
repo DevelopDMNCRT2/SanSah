@@ -103,20 +103,25 @@ router.get('/', requireAuth, async (req, res) => {
     let efectivo = 0;
     let sitio_web = 0;
 
+    const sumarPorMetodo = (metodoPago, monto) => {
+      const metodo = (metodoPago || '').toLowerCase();
+      if (metodo.includes('tarjeta')) {
+        tarjetas += monto;
+      } else if (metodo.includes('transf')) {
+        transferencias += monto;
+      } else {
+        efectivo += monto;
+      }
+    };
+
     pedidos.forEach(p => {
       if (p.canal_venta === 'Tienda en Línea') {
         sitio_web += p.total;
+      } else if (Array.isArray(p.pagos) && p.pagos.length) {
+        // Pago dividido: cada parte cuenta en su método
+        p.pagos.forEach(pg => sumarPorMetodo(pg.metodo, parseFloat(pg.monto) || 0));
       } else {
-        const metodo = (p.metodo_pago || '').toLowerCase();
-        if (metodo.includes('tarjeta')) {
-          tarjetas += p.total;
-        } else if (metodo.includes('transfer') || metodo.includes('transf')) {
-          transferencias += p.total;
-        } else if (metodo.includes('efectivo') || metodo.includes('efe')) {
-          efectivo += p.total;
-        } else {
-          efectivo += p.total;
-        }
+        sumarPorMetodo(p.metodo_pago, p.total);
       }
     });
 
@@ -137,6 +142,7 @@ router.get('/', requireAuth, async (req, res) => {
         orden: p.orden,
         nombre: p.nombre,
         metodo_pago: p.metodo_pago,
+        pagos: p.pagos || null,
         canal_venta: p.canal_venta,
         cajero: p.usuario ? p.usuario.nombre : 'Venta General',
         total: p.total,

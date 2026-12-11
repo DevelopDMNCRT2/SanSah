@@ -5,11 +5,69 @@ const prisma = new PrismaClient();
 const upload = require('../utils/upload');
 const { uploadToCloudinary } = require('../utils/cloudinary');
 
+// Las series vendidas se guardan como historial; al front solo le sirven las disponibles.
+const PRODUCT_INCLUDE = {
+  variaciones: true,
+  series: { where: { estado: 'disponible' }, orderBy: { id: 'asc' } },
+};
+
+const cleanStr = (v) => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
+
+// Lee la lista de series enviada por el formulario: [{ serie, variante }] o ["SN1", ...]
+const parseSeries = (raw) => {
+  if (!raw) return null; // null = el formulario no mandó series; no tocar las existentes
+  let arr = [];
+  try { arr = JSON.parse(raw); } catch (e) { return null; }
+  if (!Array.isArray(arr)) return null;
+  const seen = new Set();
+  const out = [];
+  for (const it of arr) {
+    const serie = cleanStr(typeof it === 'string' ? it : it?.serie);
+    if (!serie || seen.has(serie.toUpperCase())) continue;
+    seen.add(serie.toUpperCase());
+    out.push({ serie, variante: typeof it === 'string' ? null : cleanStr(it?.variante) });
+  }
+  return out;
+};
+
+// Sincroniza las series disponibles del producto con la lista del formulario.
+// Las vendidas no se tocan. Si el producto maneja series, el stock sale de cuántas quedan.
+const syncSeries = async (productId, lista) => {
+  if (lista === null) return;
+  const actuales = await prisma.numeroSerie.findMany({ where: { product_id: productId } });
+  const porSerie = new Map(actuales.map(s => [s.serie.toUpperCase(), s]));
+  const nuevas = new Set(lista.map(s => s.serie.toUpperCase()));
+
+  // Quitar las disponibles que ya no están en la lista
+  const aBorrar = actuales.filter(s => s.estado === 'disponible' && !nuevas.has(s.serie.toUpperCase())).map(s => s.id);
+  if (aBorrar.length) await prisma.numeroSerie.deleteMany({ where: { id: { in: aBorrar } } });
+
+  for (const s of lista) {
+    const existente = porSerie.get(s.serie.toUpperCase());
+    if (!existente) {
+      await prisma.numeroSerie.create({ data: { product_id: productId, serie: s.serie, variante: s.variante } });
+    } else if (existente.estado === 'disponible' && existente.variante !== s.variante) {
+      await prisma.numeroSerie.update({ where: { id: existente.id }, data: { variante: s.variante } });
+    }
+  }
+
+  if (lista.length === 0) return;
+  const prod = await prisma.product.findUnique({ where: { id: productId }, include: { variaciones: true } });
+  if (prod.es_variable) {
+    for (const v of prod.variaciones) {
+      const n = lista.filter(s => s.variante === v.valor).length;
+      if (n > 0) await prisma.productVariation.update({ where: { id: v.id }, data: { stock: n } });
+    }
+  } else {
+    await prisma.product.update({ where: { id: productId }, data: { stock: lista.length } });
+  }
+};
+
 // GET /api/products
 router.get('/', async (req, res) => {
   try {
     const products = await prisma.product.findMany({
-      include: { variaciones: true },
+      include: PRODUCT_INCLUDE,
       orderBy: { id: 'desc' }
     });
     res.json(products);
@@ -25,7 +83,7 @@ router.get('/:id', async (req, res) => {
     const id = parseInt(req.params.id);
     const product = await prisma.product.findUnique({
       where: { id },
-      include: { variaciones: true }
+      include: PRODUCT_INCLUDE
     });
     if (!product) return res.status(404).json({ error: 'Producto no encontrado' });
     res.json(product);
@@ -78,7 +136,8 @@ router.post('/', upload.any(), async (req, res) => {
       color: v.color || '#000000',
       imagen_url: varImgs[i] || v.imagen_url || null,
       costo_real: parseFloat(v.costo_real) || null,
-      codigo_barras: v.codigo_barras ? String(v.codigo_barras).trim() : null
+      codigo_barras: v.codigo_barras ? String(v.codigo_barras).trim() : null,
+      sku: cleanStr(v.sku)
     }));
 
     const product = await prisma.product.create({
@@ -97,6 +156,7 @@ router.post('/', upload.any(), async (req, res) => {
         costo_real: parseFloat(body.costo_real) || null,
         numero_serie: body.numero_serie || null,
         codigo_barras: body.codigo_barras || null,
+        sku: cleanStr(body.sku),
         es_variable: body.es_variable === 'true',
         es_servicio: body.es_servicio === 'true',
         es_publico: body.es_publico === 'true',
@@ -112,7 +172,9 @@ router.post('/', upload.any(), async (req, res) => {
       include: { variaciones: true }
     });
 
-    res.status(201).json(product);
+    await syncSeries(product.id, parseSeries(body.series));
+    const creado = await prisma.product.findUnique({ where: { id: product.id }, include: PRODUCT_INCLUDE });
+    res.status(201).json(creado);
   } catch (error) {
     console.error('Error POST /products:', error);
     res.status(500).json({ error: 'Error al crear producto' });
@@ -151,7 +213,8 @@ router.put('/:id', upload.any(), async (req, res) => {
       color: v.color || '#000000',
       imagen_url: varImgs[i] || v.imagen_url || null,
       costo_real: parseFloat(v.costo_real) || null,
-      codigo_barras: v.codigo_barras ? String(v.codigo_barras).trim() : null
+      codigo_barras: v.codigo_barras ? String(v.codigo_barras).trim() : null,
+      sku: cleanStr(v.sku)
     }));
 
     // For gallery, frontend should pass existing gallery urls or we just replace.
@@ -185,6 +248,7 @@ router.put('/:id', upload.any(), async (req, res) => {
         costo_real: parseFloat(body.costo_real) || null,
         numero_serie: body.numero_serie || null,
         codigo_barras: body.codigo_barras || null,
+        sku: cleanStr(body.sku),
         es_variable: body.es_variable === 'true',
         es_servicio: body.es_servicio === 'true',
         es_publico: body.es_publico === 'true',
@@ -200,7 +264,9 @@ router.put('/:id', upload.any(), async (req, res) => {
       include: { variaciones: true }
     });
 
-    res.json(product);
+    await syncSeries(id, parseSeries(body.series));
+    const actualizado = await prisma.product.findUnique({ where: { id }, include: PRODUCT_INCLUDE });
+    res.json(actualizado);
   } catch (error) {
     console.error('Error PUT /products/:id:', error);
     res.status(500).json({ error: 'Error al actualizar producto' });
