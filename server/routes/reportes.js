@@ -66,6 +66,19 @@ router.get('/ventas', async (req, res) => {
     const ventasPorMesMap = {};       // key: 'YYYY-MM' -> { total, count, categorias: {} }
     const ventasPorCategoriaMap = {}; // key: 'Categoría' -> total
     const pagosMap = {};
+    // Suma `monto` por método de pago; si la venta se pagó dividida, lo reparte
+    // en proporción a cada parte (con filtro de categoría `monto` puede ser menor al total).
+    const sumarPagos = (p, monto) => {
+      if (Array.isArray(p.pagos) && p.pagos.length && p.total > 0) {
+        p.pagos.forEach(pg => {
+          const parte = monto * ((parseFloat(pg.monto) || 0) / p.total);
+          pagosMap[pg.metodo] = (pagosMap[pg.metodo] || 0) + parte;
+        });
+        return;
+      }
+      const metodo = p.metodo_pago || 'Otro';
+      pagosMap[metodo] = (pagosMap[metodo] || 0) + monto;
+    };
     const canalesMap = {};
     const productosMap = {};
 
@@ -132,8 +145,7 @@ router.get('/ventas', async (req, res) => {
           ventasPorMesMap[mesKey].total += pedidoTotalValido;
           ventasPorMesMap[mesKey].pedidosCount += 1;
 
-          const metodo = p.metodo_pago || 'Otro';
-          pagosMap[metodo] = (pagosMap[metodo] || 0) + pedidoTotalValido;
+          sumarPagos(p, pedidoTotalValido);
 
           const canal = p.canal_venta || 'Otro';
           canalesMap[canal] = (canalesMap[canal] || 0) + pedidoTotalValido;
@@ -143,8 +155,7 @@ router.get('/ventas', async (req, res) => {
         ventasPorMesMap[mesKey].total += p.total;
         ventasPorMesMap[mesKey].pedidosCount += 1;
 
-        const metodo = p.metodo_pago || 'Otro';
-        pagosMap[metodo] = (pagosMap[metodo] || 0) + p.total;
+        sumarPagos(p, p.total);
 
         const canal = p.canal_venta || 'Otro';
         canalesMap[canal] = (canalesMap[canal] || 0) + p.total;

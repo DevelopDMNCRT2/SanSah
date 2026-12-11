@@ -5,9 +5,16 @@ import { SANSAH_LOGO_B64 } from '@/utils/pdfBrand';
 export interface TicketItem {
   nombre: string;
   variante?: string;
+  sku?: string;
+  serie?: string;
   cantidad: number;
   precio: number;
   subtotal: number;
+}
+
+export interface TicketPago {
+  metodo: string;
+  monto: number;
 }
 
 export interface TicketData {
@@ -15,6 +22,9 @@ export interface TicketData {
   fecha?: string;
   cliente?: string;
   metodoPago: string;
+  pagos?: TicketPago[];
+  recibido?: number | null;
+  cambio?: number | null;
   canal?: string;
   items: TicketItem[];
   subtotal: number;
@@ -30,103 +40,90 @@ const formatCurrency = (val: number): string => {
   }).format(val);
 };
 
-export const generateThermalTicketDoc = (data: TicketData): jsPDF => {
-  // Ancho estándar de rollo térmico de 80 mm
-  const pageWidth = 80;
-  const baseHeight = 135;
-  const itemsHeight = data.items.length * 7;
-  const notesHeight = data.nota ? 10 : 0;
-  const pageHeight = Math.max(150, baseHeight + itemsHeight + notesHeight);
+// Las impresoras térmicas no imprimen grises: los tramean y el texto sale borroso.
+// Todo el ticket va en negro puro, con letra de 8 pt o más.
+const INK: [number, number, number] = [0, 0, 0];
 
-  const doc = new jsPDF({
-    unit: 'mm',
-    format: [pageWidth, pageHeight],
-    orientation: 'portrait',
-  });
+// Rollo de 80 mm: el área imprimible real es de ~72 mm. La página mide 72 mm para que
+// el driver no tenga que escalarla (al escalar, el texto pierde nitidez).
+const PAGE_WIDTH = 72;
+const MARGIN_X = 2;
 
-  const marginX = 4;
+const dibujarTicket = (doc: jsPDF, data: TicketData): number => {
+  const pageWidth = PAGE_WIDTH;
+  const marginX = MARGIN_X;
   const contentWidth = pageWidth - marginX * 2;
   const centerX = pageWidth / 2;
-  let cursorY = 5;
+  const colRight = pageWidth - marginX;
+  let cursorY = 4;
+
+  const texto = (size: number, bold = false) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    doc.setTextColor(...INK);
+  };
+  const separador = () => {
+    doc.setDrawColor(...INK);
+    doc.setLineDashPattern([0.8, 0.8], 0);
+    doc.setLineWidth(0.3);
+    doc.line(marginX, cursorY, pageWidth - marginX, cursorY);
+    cursorY += 4;
+  };
+  const fila = (izq: string, der: string, size = 8.5, bold = false) => {
+    texto(size, bold);
+    doc.text(izq, marginX, cursorY);
+    doc.text(der, colRight, cursorY, { align: 'right' });
+    cursorY += size * 0.45;
+  };
 
   // 1. Logo institucional
   try {
-    const logoWidth = 32;
-    const logoHeight = 13;
-    const logoX = (pageWidth - logoWidth) / 2;
-    doc.addImage(SANSAH_LOGO_B64, 'PNG', logoX, cursorY, logoWidth, logoHeight);
-    cursorY += logoHeight + 3;
+    const logoWidth = 34;
+    const logoHeight = 14;
+    doc.addImage(SANSAH_LOGO_B64, 'PNG', (pageWidth - logoWidth) / 2, cursorY, logoWidth, logoHeight);
+    cursorY += logoHeight + 4;
   } catch {
     cursorY += 2;
   }
 
   // 2. Encabezado comercial
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(20, 20, 20);
+  texto(12, true);
   doc.text('SANSAH BIKES', centerX, cursorY, { align: 'center' });
-  cursorY += 4;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(60, 60, 60);
-  doc.text('Bicicletas, Refacciones y Taller Especializado', centerX, cursorY, { align: 'center' });
-  cursorY += 3.5;
-  doc.text('Tienda Matriz / Punto de Venta', centerX, cursorY, { align: 'center' });
-  cursorY += 3.5;
+  cursorY += 4.5;
+  texto(8);
+  doc.text('Bicicletas, Refacciones y Taller', centerX, cursorY, { align: 'center' });
+  cursorY += 3.8;
   doc.text('RFC: SAA-220101-000', centerX, cursorY, { align: 'center' });
   cursorY += 4;
-
-  // Separador punteado
-  doc.setDrawColor(180, 180, 180);
-  doc.setLineDashPattern([1, 1], 0);
-  doc.setLineWidth(0.2);
-  doc.line(marginX, cursorY, pageWidth - marginX, cursorY);
-  cursorY += 4;
+  separador();
 
   // 3. Metadatos de la venta
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(20, 20, 20);
-  doc.text(`TICKET DE VENTA: #${data.orderNum}`, marginX, cursorY);
-  cursorY += 4;
+  texto(10, true);
+  doc.text(`TICKET: #${data.orderNum}`, marginX, cursorY);
+  cursorY += 4.5;
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(50, 50, 50);
-
-  const fechaStr = data.fecha || new Date().toLocaleString('es-MX', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
+  const fechaStr = data.fecha || new Date().toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
+  texto(8.5);
   doc.text(`Fecha: ${fechaStr}`, marginX, cursorY);
-  cursorY += 3.5;
-
-  const canalStr = data.canal || 'POS / Mostrador';
-  doc.text(`Canal: ${canalStr}`, marginX, cursorY);
-  cursorY += 3.5;
-
+  cursorY += 3.8;
+  doc.text(`Canal: ${data.canal || 'POS / Mostrador'}`, marginX, cursorY);
+  cursorY += 3.8;
   if (data.cliente && data.cliente.trim() !== '') {
-    doc.text(`Cliente: ${data.cliente}`, marginX, cursorY);
-    cursorY += 3.5;
+    const lineas = doc.splitTextToSize(`Cliente: ${data.cliente}`, contentWidth);
+    doc.text(lineas, marginX, cursorY);
+    cursorY += 3.8 * lineas.length;
   }
+  cursorY += 0.5;
+  separador();
+  cursorY -= 2;
 
-  // Separador
-  doc.line(marginX, cursorY, pageWidth - marginX, cursorY);
-  cursorY += 2;
-
-  // 4. Tabla de artículos
+  // 4. Artículos: descripción con variante, SKU y número de serie
   const tableRows = data.items.map((item) => {
     let desc = item.nombre;
-    if (item.variante && item.variante.trim() !== '') {
-      desc += ` (${item.variante})`;
-    }
-    return [
-      String(item.cantidad),
-      desc,
-      formatCurrency(item.precio),
-      formatCurrency(item.subtotal),
-    ];
+    if (item.variante && item.variante.trim() !== '') desc += ` (${item.variante})`;
+    if (item.sku) desc += `\nSKU: ${item.sku}`;
+    if (item.serie) desc += `\nSerie: ${item.serie}`;
+    return [String(item.cantidad), desc, formatCurrency(item.precio), formatCurrency(item.subtotal)];
   });
 
   autoTable(doc, {
@@ -137,110 +134,97 @@ export const generateThermalTicketDoc = (data: TicketData): jsPDF => {
     margin: { left: marginX, right: marginX },
     tableWidth: contentWidth,
     headStyles: {
-      textColor: [20, 20, 20],
+      textColor: INK,
       fontStyle: 'bold',
-      fontSize: 6.5,
+      fontSize: 8,
       halign: 'left',
-      cellPadding: { top: 1.5, bottom: 1.5, left: 0.5, right: 0.5 },
-      lineWidth: { top: 0.2, bottom: 0.2 },
-      lineColor: [100, 100, 100],
+      cellPadding: { top: 1.2, bottom: 1.2, left: 0.4, right: 0.4 },
+      lineWidth: { bottom: 0.3 },
+      lineColor: INK,
     },
     styles: {
-      fontSize: 6.5,
-      textColor: [40, 40, 40],
-      cellPadding: { top: 1, bottom: 1, left: 0.5, right: 0.5 },
+      font: 'helvetica',
+      fontSize: 8,
+      textColor: INK,
+      cellPadding: { top: 1, bottom: 1, left: 0.4, right: 0.4 },
       overflow: 'linebreak',
     },
     columnStyles: {
       0: { cellWidth: 7, halign: 'center' },
-      1: { cellWidth: 35, halign: 'left' },
+      1: { cellWidth: 31, halign: 'left' },
       2: { cellWidth: 15, halign: 'right' },
       3: { cellWidth: 15, halign: 'right', fontStyle: 'bold' },
     },
   });
 
   cursorY = (doc as any).lastAutoTable.finalY + 2;
-
-  // Separador
-  doc.setLineDashPattern([1, 1], 0);
-  doc.line(marginX, cursorY, pageWidth - marginX, cursorY);
-  cursorY += 3.5;
+  separador();
 
   // 5. Totales
-  const colLeft = marginX + 22;
-  const colRight = pageWidth - marginX;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(60, 60, 60);
-
-  // Subtotal
-  doc.text('Subtotal:', colLeft, cursorY);
-  doc.text(formatCurrency(data.subtotal), colRight, cursorY, { align: 'right' });
-  cursorY += 3.5;
-
-  // IVA (16% informativo)
+  fila('Subtotal:', formatCurrency(data.subtotal));
   const iva = data.impuestos ?? (data.total - data.subtotal > 0 ? data.total - data.subtotal : (data.total * 0.16) / 1.16);
-  doc.text('IVA (16% Incluido):', colLeft, cursorY);
-  doc.text(formatCurrency(iva), colRight, cursorY, { align: 'right' });
-  cursorY += 4.5;
+  fila('IVA (16% incluido):', formatCurrency(iva));
+  cursorY += 1.5;
+  fila('TOTAL:', formatCurrency(data.total), 12, true);
+  cursorY += 1.5;
 
-  // Total
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(20, 20, 20);
-  doc.text('TOTAL:', colLeft, cursorY);
-  doc.text(formatCurrency(data.total), colRight, cursorY, { align: 'right' });
-  cursorY += 4.5;
-
-  // Método de pago
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(50, 50, 50);
-  doc.text(`Método de Pago: ${data.metodoPago}`, marginX, cursorY);
-  cursorY += 4;
+  // 6. Pago: desglose (si fue dividido), recibido y cambio
+  const pagos = (data.pagos || []).filter(p => p.monto > 0);
+  if (pagos.length > 1) {
+    texto(8.5, true);
+    doc.text('Forma de pago:', marginX, cursorY);
+    cursorY += 3.8;
+    pagos.forEach(p => fila(`  ${p.metodo}`, formatCurrency(p.monto)));
+  } else {
+    fila('Forma de pago:', pagos[0]?.metodo || data.metodoPago);
+  }
+  if (data.recibido != null) fila('Efectivo recibido:', formatCurrency(data.recibido));
+  if (data.cambio != null) fila('Cambio:', formatCurrency(data.cambio), 10, true);
+  cursorY += 1;
 
   if (data.nota) {
-    doc.setFontSize(6.5);
-    doc.text(`Nota: ${data.nota}`, marginX, cursorY, { maxWidth: contentWidth });
-    cursorY += 5;
+    texto(8);
+    const lineas = doc.splitTextToSize(`Nota: ${data.nota}`, contentWidth);
+    doc.text(lineas, marginX, cursorY);
+    cursorY += 3.6 * lineas.length + 1;
   }
 
-  // Separador
-  doc.setLineDashPattern([1, 1], 0);
-  doc.line(marginX, cursorY, pageWidth - marginX, cursorY);
-  cursorY += 4;
+  separador();
 
-  // 6. Políticas de garantía y despedida
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(20, 20, 20);
-  doc.text('--- POLÍTICAS DE GARANTÍA ---', centerX, cursorY, { align: 'center' });
-  cursorY += 3.5;
+  // 7. Políticas de garantía y despedida
+  texto(8, true);
+  doc.text('POLÍTICAS DE GARANTÍA', centerX, cursorY, { align: 'center' });
+  cursorY += 3.8;
+  texto(7.5);
+  [
+    '1. Garantía de 30 días en defectos de fábrica.',
+    '2. No aplica en cámaras, parches o desgaste normal.',
+    '3. Presente este ticket para cualquier cambio.',
+    '4. Servicio de taller: 7 días de garantía de ajuste.',
+  ].forEach((linea) => {
+    const lineas = doc.splitTextToSize(linea, contentWidth);
+    doc.text(lineas, centerX, cursorY, { align: 'center' });
+    cursorY += 3.4 * lineas.length;
+  });
+  cursorY += 2;
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
-  doc.setTextColor(70, 70, 70);
-  doc.text('1. Garantía de 30 días en defectos de fábrica.', centerX, cursorY, { align: 'center' });
-  cursorY += 3;
-  doc.text('2. No aplica en cámaras, parches o desgaste normal.', centerX, cursorY, { align: 'center' });
-  cursorY += 3;
-  doc.text('3. Indispensable presentar este ticket para cualquier cambio.', centerX, cursorY, { align: 'center' });
-  cursorY += 3;
-  doc.text('4. En servicio de taller, 7 días de ajuste de garantía.', centerX, cursorY, { align: 'center' });
-  cursorY += 4.5;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(20, 20, 20);
+  texto(10, true);
   doc.text('¡GRACIAS POR SU COMPRA!', centerX, cursorY, { align: 'center' });
-  cursorY += 3.5;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
-  doc.setTextColor(100, 100, 100);
+  cursorY += 4;
+  texto(8);
   doc.text('www.sansahbikes.com', centerX, cursorY, { align: 'center' });
+  cursorY += 6; // margen para el corte de papel
 
+  return cursorY;
+};
+
+export const generateThermalTicketDoc = (data: TicketData): jsPDF => {
+  // Primero se dibuja en una página muy larga para medir, luego en una del alto exacto
+  const medida = new jsPDF({ unit: 'mm', format: [PAGE_WIDTH, 2000], orientation: 'portrait' });
+  const alto = Math.ceil(dibujarTicket(medida, data));
+
+  const doc = new jsPDF({ unit: 'mm', format: [PAGE_WIDTH, Math.max(100, alto)], orientation: 'portrait' });
+  dibujarTicket(doc, data);
   return doc;
 };
 

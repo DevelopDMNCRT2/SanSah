@@ -272,13 +272,42 @@
       <template #body>
         <div class="bg-white dark:bg-gray-800 rounded-2xl p-6 w-full max-w-lg shadow-xl border border-gray-100 dark:border-gray-700 relative">
           <div class="flex items-center justify-between mb-5">
-            <h2 class="text-xl font-bold text-gray-800 dark:text-white/90">Detalles del Servicio</h2>
+            <h2 class="text-xl font-bold text-gray-800 dark:text-white/90">{{ editandoOrden ? 'Editar Orden' : 'Detalles del Servicio' }} <span class="text-sm font-semibold text-gray-400">{{ ordenEnDetalle?.numero }}</span></h2>
             <button @click="cerrarDetalles" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
           
-          <div class="space-y-4 text-left">
+          <!-- Edición (solo en Recibido) -->
+          <form v-if="editandoOrden" id="form-editar-orden" @submit.prevent="guardarEdicionOrden" class="space-y-4 text-left">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">A nombre de:</label>
+              <input v-model="edicionForm.cliente" type="text" required class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Bicicleta / Marca:</label>
+                <input v-model="edicionForm.bicicleta" type="text" class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500" />
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Teléfono:</label>
+                <input v-model="edicionForm.telefono" @input="edicionForm.telefono = edicionForm.telefono.replace(/[^0-9]/g, '').slice(0, 10)" type="text" maxlength="10" class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Servicio a realizar:</label>
+              <select v-model="edicionForm.servicioNombre" class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500">
+                <option v-if="edicionForm.servicioNombre && !serviciosList.some(s => s.nombre === edicionForm.servicioNombre)" :value="edicionForm.servicioNombre">{{ edicionForm.servicioNombre }} - ${{ Number(edicionForm.costo || 0).toFixed(2) }}</option>
+                <option v-for="s in serviciosList" :key="s.id" :value="s.nombre">{{ s.nombre }} - ${{ Number(s.precio || 0).toFixed(2) }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Descripción del servicio:</label>
+              <textarea v-model="edicionForm.descripcion" required rows="4" class="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-white focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500"></textarea>
+            </div>
+          </form>
+
+          <div v-else class="space-y-4 text-left">
             <div>
               <p class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Cliente</p>
               <p class="text-base font-bold text-gray-900 dark:text-white">{{ ordenEnDetalle?.cliente }}</p>
@@ -313,12 +342,35 @@
                 <p class="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{{ ordenEnDetalle?.descripcion }}</p>
               </div>
             </div>
+
+            <div v-if="ordenEnDetalle?.piezas?.length">
+              <p class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Refacciones</p>
+              <ul class="text-sm text-gray-700 dark:text-gray-300 space-y-0.5">
+                <li v-for="(pz, i) in ordenEnDetalle.piezas" :key="i" class="flex justify-between"><span>{{ pz.nombre }}</span><span>${{ Number(pz.precio || 0).toFixed(2) }}</span></li>
+              </ul>
+            </div>
           </div>
 
-          <div class="pt-6 flex items-center justify-end gap-3">
+          <div v-if="editandoOrden" class="pt-6 flex items-center justify-end gap-3">
+            <button type="button" @click="editandoOrden = false" class="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-sm">
+              Cancelar
+            </button>
+            <button type="submit" form="form-editar-orden" :disabled="guardandoEdicion" class="px-5 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-600 disabled:opacity-60 text-white font-bold transition-all text-sm">
+              {{ guardandoEdicion ? 'Guardando...' : 'Guardar cambios' }}
+            </button>
+          </div>
+          <div v-else class="pt-6 flex flex-wrap items-center justify-end gap-3">
             <button @click="cerrarDetalles" class="px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 font-medium hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-sm">
               Cerrar
             </button>
+            <template v-if="ordenEnDetalle?.estado === 'recibido'">
+              <button @click="abrirRefaccionesDesdeDetalle" class="px-4 py-2.5 rounded-xl border border-brand-500 text-brand-600 dark:text-brand-400 font-semibold hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors text-sm">
+                Refacciones
+              </button>
+              <button @click="iniciarEdicionOrden" class="px-4 py-2.5 rounded-xl border border-brand-500 text-brand-600 dark:text-brand-400 font-semibold hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors text-sm">
+                Editar
+              </button>
+            </template>
             <button @click="empezarTrabajo" class="px-5 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold transition-all flex items-center gap-2 shadow-sm text-sm active:scale-95">
               Comenzar Reparación
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
@@ -490,7 +542,7 @@
                    Cancelar
                  </button>
                  <button type="button" @click="guardarCambiosActualizar(false)" class="w-full py-2.5 rounded-xl bg-brand-500 text-white font-bold hover:bg-brand-600 transition-colors text-[13px] shadow-sm flex items-center justify-center gap-1">
-                   Finalizar <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                   {{ ordenAActualizar?.estado === 'recibido' ? 'Guardar' : 'Finalizar' }} <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                  </button>
                </div>
              </div>
@@ -504,7 +556,7 @@
                 <h3 class="text-xl font-black text-gray-800 dark:text-white tracking-tight">Catálogo Extras</h3>
                 <div class="relative w-64">
                   <svg class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <input v-model="busquedaModal" type="text" placeholder="Buscar producto..." class="w-full pl-8 pr-3 py-1.5 h-9 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-700 dark:text-gray-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500" />
+                  <input v-model="busquedaModal" type="text" placeholder="Nombre, SKU, código o serie..." class="w-full pl-8 pr-3 py-1.5 h-9 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 text-sm text-gray-700 dark:text-gray-300 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500" />
                 </div>
               </div>
               
@@ -563,6 +615,7 @@
 </template>
 
 <script setup>
+import { productMatches } from '@/utils/productSearch';
 import { ref, computed, reactive, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import AdminLayout from '@/components/layout/AdminLayout.vue';
@@ -602,6 +655,7 @@ const refaccionesList = computed(() => {
           stock: v.stock,
           imagen_url: v.imagen_url || p.imagen_url,
           codigo_barras: v.codigo_barras || p.codigo_barras,
+          sku: v.sku || p.sku,
         });
       }
     } else {
@@ -678,6 +732,69 @@ const abrirDetalles = (orden) => {
 const cerrarDetalles = () => {
   showDetallesModal.value = false;
   ordenEnDetalle.value = null;
+  editandoOrden.value = false;
+};
+
+// ── Editar orden en "Recibido" ───────────────────────────────────────────────
+const editandoOrden = ref(false);
+const guardandoEdicion = ref(false);
+const edicionForm = reactive({ cliente: '', bicicleta: '', telefono: '', servicioNombre: '', descripcion: '', costo: 0 });
+
+const iniciarEdicionOrden = () => {
+  const o = ordenEnDetalle.value;
+  if (!o) return;
+  Object.assign(edicionForm, {
+    cliente: o.cliente || '',
+    bicicleta: o.bicicleta || '',
+    telefono: o.telefono || '',
+    servicioNombre: o.servicio || '',
+    descripcion: o.descripcion || '',
+    costo: o.costo || 0,
+  });
+  editandoOrden.value = true;
+};
+
+const guardarEdicionOrden = async () => {
+  const o = ordenEnDetalle.value;
+  if (!o || guardandoEdicion.value) return;
+  guardandoEdicion.value = true;
+  // Si cambió el servicio, el costo base es el precio del nuevo servicio
+  const srv = serviciosList.value.find(s => s.nombre === edicionForm.servicioNombre);
+  const costo = srv && edicionForm.servicioNombre !== o.servicio ? (parseFloat(srv.precio) || 0) : o.costo;
+  const cambios = {
+    cliente: edicionForm.cliente.trim(),
+    bicicleta: edicionForm.bicicleta.trim(),
+    telefono: edicionForm.telefono.trim(),
+    servicio: edicionForm.servicioNombre,
+    descripcion: edicionForm.descripcion,
+    costo,
+  };
+  try {
+    const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/taller/${o.id}/detalles`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cambios),
+    });
+    if (!res.ok) throw new Error();
+    const actualizada = await res.json();
+    const local = ordenes.value.find(x => x.id === o.id);
+    if (local) Object.assign(local, actualizada);
+    ordenEnDetalle.value = local || actualizada;
+    editandoOrden.value = false;
+  } catch (e) {
+    console.error(e);
+    alert('No se pudo guardar la orden.');
+  } finally {
+    guardandoEdicion.value = false;
+  }
+};
+
+// Agregar/quitar refacciones antes de comenzar la reparación
+const abrirRefaccionesDesdeDetalle = () => {
+  const o = ordenEnDetalle.value;
+  if (!o) return;
+  cerrarDetalles();
+  abrirActualizarOrden(o);
 };
 
 const empezarTrabajo = () => {
@@ -716,8 +833,7 @@ const productosModalFiltrados = computed(() => {
     lista = lista.filter(p => !p.es_servicio && (p.tienda || 'General') === activeCategoriaModal.value);
   }
   if (busquedaModal.value.trim()) {
-    const q = busquedaModal.value.toLowerCase();
-    lista = lista.filter(p => p.nombre.toLowerCase().includes(q) || (p.codigo_barras || '').toLowerCase().includes(q));
+    lista = lista.filter(p => productMatches(p, busquedaModal.value));
   }
   return lista;
 });

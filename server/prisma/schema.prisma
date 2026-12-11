@@ -45,10 +45,12 @@ model Product {
   imagen_url      String?
   galeria_urls    String[]
   atributos       Json?    // Array of attributes
-  numero_serie    String?
+  numero_serie    String?  // Legado: un solo número de serie. Ahora se usa `series`.
   codigo_barras   String?
+  sku             String?  // No. / código de artículo
   costo_real      Float?
   variaciones     ProductVariation[]
+  series          NumeroSerie[]
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
@@ -65,10 +67,29 @@ model ProductVariation {
   imagen_url    String?
   costo_real    Float?
   codigo_barras String?
+  sku           String?
 
   product       Product  @relation(fields: [product_id], references: [id], onDelete: Cascade)
 
   @@map("product_variations")
+}
+
+// Números de serie disponibles por producto (bicicletas). Al venderse quedan
+// marcados como "vendido" con la orden, y dejan de ofrecerse en el POS.
+model NumeroSerie {
+  id         Int       @id @default(autoincrement())
+  product_id Int
+  variante   String?   // Valor de la variación (talla/color), si aplica
+  serie      String
+  estado     String    @default("disponible") // disponible | vendido
+  orden      String?   // Orden de venta, ej "ORD-1050"
+  vendido_at DateTime?
+  created_at DateTime  @default(now())
+
+  product    Product   @relation(fields: [product_id], references: [id], onDelete: Cascade)
+
+  @@unique([product_id, serie])
+  @@map("numeros_serie")
 }
 
 // ─── Categorias ────────────────────────────────────────────────────────────────
@@ -112,7 +133,10 @@ model Pedido {
   estado      String       @default("Nuevo") // Nuevo | En proceso | Completado | Fallido | Cancelado
   envio       Float        @default(0)
   total       Float
-  metodo_pago String       @default("Tarjeta de Crédito") // Tarjeta de Crédito | Tarjeta de Débito | Efectivo | Transferencia
+  metodo_pago String       @default("Tarjeta de Crédito") // Tarjeta de Crédito | Tarjeta de Débito | Efectivo | Transferencia | Mixto
+  pagos       Json?        // Desglose del cobro: [{ metodo: "Efectivo", monto: 500 }, ...]
+  recibido    Float?       // Efectivo que entregó el cliente
+  cambio      Float?       // Cambio devuelto
   canal_venta String       @default("Tienda en Línea")   // Tienda en Línea | POS
   items       PedidoItem[]
   cliente     Cliente?     @relation(fields: [cliente_id], references: [id], onDelete: SetNull)
@@ -131,6 +155,8 @@ model PedidoItem {
   cantidad   Int    @default(1)
   precio     Float
   imagen     String?
+  sku        String?
+  serie      String?   // Número de serie vendido (bicicletas)
   pedido     Pedido @relation(fields: [pedido_id], references: [id], onDelete: Cascade)
 
   @@map("pedido_items")

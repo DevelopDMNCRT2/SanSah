@@ -84,7 +84,7 @@
               <input
                 v-model="busqueda"
                 type="text"
-                placeholder="Buscar por nombre o código..."
+                placeholder="Buscar por nombre, SKU o código..."
                 class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 focus:outline-none focus:border-brand-500"
               />
             </div>
@@ -220,6 +220,7 @@ import { printBarcodeLabels, type LabelItem, type LabelFormat } from '@/utils/ba
 
 interface SelectableItem extends LabelItem {
   key: string;
+  sku?: string;
   selected: boolean;
 }
 
@@ -284,6 +285,7 @@ const buildItemsList = () => {
           variante: v.nombre || v.valor || `Var #${v.id}`,
           precio: parseFloat(v.precio) || parseFloat(p.precio) || 0,
           codigoBarras: varBarcode,
+          sku: v.sku || p.sku || '',
           cantidad: 1,
           selected: isMatch ? true : false,
         });
@@ -299,6 +301,7 @@ const buildItemsList = () => {
         variante: undefined,
         precio: parseFloat(p.precio) || 0,
         codigoBarras: barcode,
+        sku: p.sku || '',
         cantidad: 1,
         selected: isMatch ? true : false,
       });
@@ -330,7 +333,8 @@ const itemsFiltrados = computed(() => {
     const nombreMatch = it.nombre.toLowerCase().includes(q);
     const codeMatch = it.codigoBarras.toLowerCase().includes(q);
     const varMatch = it.variante ? it.variante.toLowerCase().includes(q) : false;
-    return nombreMatch || codeMatch || varMatch;
+    const skuMatch = (it.sku || '').toLowerCase().includes(q);
+    return nombreMatch || codeMatch || varMatch || skuMatch;
   });
 });
 

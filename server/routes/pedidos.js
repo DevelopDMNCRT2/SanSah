@@ -65,8 +65,16 @@ router.post('/', async (req, res) => {
   try {
     const { 
       nombre, correo, telefono, ciudad, domicilio, notas, 
-      envio, total, items, metodo_pago, canal_venta, estado 
+      envio, total, items, metodo_pago, canal_venta, estado,
+      pagos, recibido, cambio
     } = req.body;
+
+    // Desglose del cobro (pago dividido): solo montos positivos
+    const pagosLimpios = Array.isArray(pagos)
+      ? pagos
+          .map(p => ({ metodo: String(p.metodo || '').trim(), monto: Math.round((parseFloat(p.monto) || 0) * 100) / 100 }))
+          .filter(p => p.metodo && p.monto > 0)
+      : [];
 
     let usuario_id = req.body.usuario_id || req.body.usuarioId || null;
     if (!usuario_id && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
@@ -158,6 +166,20 @@ router.post('/', async (req, res) => {
         }
       }
 
+      // 1b. Los números de serie elegidos deben seguir disponibles
+      for (const item of (items || [])) {
+        if (!item.serie) continue;
+        const prod = await tx.product.findFirst({ where: { nombre: item.nombre } });
+        const serie = prod && await tx.numeroSerie.findFirst({
+          where: { product_id: prod.id, serie: String(item.serie).trim(), estado: 'disponible' }
+        });
+        if (!serie) {
+          const err = new Error(`El número de serie "${item.serie}" de "${item.nombre}" ya no está disponible`);
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+
       const pObj = await tx.pedido.create({
         data: {
           orden,
@@ -174,6 +196,9 @@ router.post('/', async (req, res) => {
           total: parseFloat(total),
           metodo_pago: metodo_pago || 'Tarjeta de Crédito',
           canal_venta: canal_venta || 'POS',
+          pagos: pagosLimpios.length ? pagosLimpios : undefined,
+          recibido: recibido != null && recibido !== '' ? parseFloat(recibido) : null,
+          cambio: cambio != null && cambio !== '' ? parseFloat(cambio) : null,
           items: {
             create: (items || []).map(item => ({
               nombre: item.nombre,
@@ -181,6 +206,8 @@ router.post('/', async (req, res) => {
               cantidad: parseInt(item.cantidad) || 1,
               precio: parseFloat(item.precio),
               imagen: item.imagen || null,
+              sku: item.sku ? String(item.sku).trim() : null,
+              serie: item.serie ? String(item.serie).trim() : null,
             }))
           }
         },
@@ -193,6 +220,14 @@ router.post('/', async (req, res) => {
           where: { nombre: item.nombre },
           include: { variaciones: true }
         });
+
+        if (prod && item.serie) {
+          // Marcar la serie como vendida para que ya no se ofrezca
+          await tx.numeroSerie.updateMany({
+            where: { product_id: prod.id, serie: item.serie, estado: 'disponible' },
+            data: { estado: 'vendido', orden, vendido_at: new Date() },
+          });
+        }
 
         if (prod && !prod.es_servicio) {
           const qty = parseInt(item.cantidad) || 1;
@@ -352,6 +387,14 @@ router.post('/:id/devolucion', async (req, res) => {
           where: { nombre: item.nombre },
           include: { variaciones: true }
         });
+
+        if (prod && item.serie) {
+          // La bicicleta regresa: su número de serie vuelve a estar disponible
+          await tx.numeroSerie.updateMany({
+            where: { product_id: prod.id, serie: item.serie, estado: 'vendido' },
+            data: { estado: 'disponible', orden: null, vendido_at: null },
+          });
+        }
 
         if (prod) {
           if (prod.es_variable) {

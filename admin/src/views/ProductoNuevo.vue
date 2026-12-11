@@ -128,13 +128,13 @@
           <div v-if="!form.esServicio" class="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03] p-6 animate-fade-in">
             <h2 class="text-lg font-semibold text-gray-800 dark:text-white/90 mb-5">Identificación</h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <!-- Número de Serie -->
+              <!-- SKU / No. de artículo -->
               <div>
                 <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Número de Serie
+                  SKU / No. de artículo
                 </label>
-                <input v-model="form.numero_serie" type="text" placeholder="Ej. SN-2024-0001"
-                  class="w-full h-11 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent px-4 text-sm text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20" />
+                <input v-model="form.sku" type="text" placeholder="Ej. BIC-MTB-29-001"
+                  class="w-full h-11 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent px-4 text-sm font-mono text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20" />
               </div>
               <!-- Código de Barras -->
               <div>
@@ -146,6 +146,38 @@
                 <input v-model="form.codigo_barras" type="text" :required="!form.esServicio && !form.esVariable" placeholder="Ej. 7501234567890"
                   class="w-full h-11 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent px-4 text-sm text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20" />
               </div>
+            </div>
+
+            <!-- Números de serie (bicicletas): uno por unidad disponible -->
+            <div class="mt-5">
+              <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Números de serie disponibles
+                <span class="ml-1 text-xs font-normal text-gray-400">(uno por unidad; al venderse se quita de la lista)</span>
+              </label>
+              <div class="flex gap-2">
+                <input v-model="nuevaSerie" @keydown.enter.prevent="agregarSeries" @paste="pegarSeries" type="text"
+                  placeholder="Escribe o escanea un número de serie y presiona Enter"
+                  class="flex-1 h-11 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent px-4 text-sm font-mono text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20" />
+                <select v-if="form.esVariable && form.variaciones.length" v-model="varianteSerie"
+                  class="h-11 rounded-xl border border-gray-300 dark:border-gray-700 bg-transparent px-3 text-sm text-gray-900 dark:text-white/90 focus:border-brand-500 focus:outline-none">
+                  <option value="">Variante…</option>
+                  <option v-for="v in form.variaciones" :key="v.valor" :value="v.valor">{{ v.valor }}</option>
+                </select>
+                <button type="button" @click="agregarSeries"
+                  class="h-11 px-4 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold transition">Agregar</button>
+              </div>
+              <p v-if="errorSerie" class="mt-1.5 text-xs text-error-500">{{ errorSerie }}</p>
+              <div v-if="form.series.length" class="mt-3 flex flex-wrap gap-2">
+                <span v-for="(s, i) in form.series" :key="s.serie"
+                  class="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-xs font-mono text-gray-800 dark:text-gray-200">
+                  {{ s.serie }}
+                  <span v-if="s.variante" class="font-sans text-[10px] text-brand-600 dark:text-brand-400">· {{ s.variante }}</span>
+                  <button type="button" @click="form.series.splice(i, 1)" class="w-5 h-5 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-500/10 text-red-500" title="Quitar">×</button>
+                </span>
+              </div>
+              <p v-if="form.series.length" class="mt-2 text-xs text-gray-500">
+                {{ form.series.length }} serie(s) disponible(s). El stock se ajusta a este número al guardar{{ form.esVariable ? ' (por variante)' : '' }}.
+              </p>
             </div>
           </div>
 
@@ -217,6 +249,11 @@
                     <div class="w-full md:flex-1">
                       <label class="block text-xs text-gray-500 mb-1">Combinación / Valor</label>
                       <input v-model="v.valor" type="text" placeholder="Ej. Rojo - S" class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 text-sm focus:border-brand-500 focus:outline-none" />
+                    </div>
+
+                    <div class="w-full md:w-32">
+                      <label class="block text-xs text-gray-500 mb-1">SKU</label>
+                      <input v-model="v.sku" type="text" placeholder="SKU..." class="w-full h-10 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 text-sm font-mono focus:border-brand-500 focus:outline-none" />
                     </div>
 
                     <div class="w-full md:w-36">
@@ -446,6 +483,8 @@ const form = reactive({
   peso: '',
   numero_serie: '',
   codigo_barras: '',
+  sku: '',
+  series: [], // [{ serie, variante }]
   esVariable: false,
   esServicio: false,
   esPublico: true,
@@ -478,6 +517,42 @@ watch(() => form.flag, (val) => {
 });
 
 // Computed property for URL preview
+// ── Números de serie ──
+const nuevaSerie = ref('');
+const varianteSerie = ref('');
+const errorSerie = ref('');
+
+// Agrega una o varias series (separadas por coma, espacio o salto de línea)
+const agregarSeries = (texto) => {
+  const raw = typeof texto === 'string' ? texto : nuevaSerie.value;
+  const partes = raw.split(/[\s,;]+/).map(p => p.trim()).filter(Boolean);
+  if (!partes.length) return;
+  if (form.esVariable && form.variaciones.length && !varianteSerie.value) {
+    errorSerie.value = 'Elige a qué variante pertenece la serie.';
+    return;
+  }
+  const repetidas = [];
+  for (const serie of partes) {
+    if (form.series.some(s => s.serie.toUpperCase() === serie.toUpperCase())) { repetidas.push(serie); continue; }
+    form.series.push({ serie, variante: form.esVariable ? (varianteSerie.value || null) : null });
+  }
+  errorSerie.value = repetidas.length ? `Ya estaba en la lista: ${repetidas.join(', ')}` : '';
+  nuevaSerie.value = '';
+};
+
+const pegarSeries = (e) => {
+  const texto = e.clipboardData?.getData('text') || '';
+  if (/[\s,;]/.test(texto.trim())) {
+    e.preventDefault();
+    agregarSeries(texto);
+  }
+};
+
+// Si el producto simple maneja series, su stock es el número de series disponibles
+watch(() => form.series.length, (n) => {
+  if (n > 0 && !form.esVariable) form.stock = String(n);
+});
+
 const slug = computed(() => {
   if (form.nombre) {
     return form.nombre.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-');
@@ -510,6 +585,10 @@ onMounted(async () => {
       form.peso = data.peso || '';
       form.numero_serie = data.numero_serie || '';
       form.codigo_barras = data.codigo_barras || '';
+      form.sku = data.sku || '';
+      form.series = (data.series || []).map(s => ({ serie: s.serie, variante: s.variante || null }));
+      // Productos dados de alta antes de la lista: su número de serie único pasa a la lista
+      if (!form.series.length && data.numero_serie) form.series = [{ serie: data.numero_serie, variante: null }];
       form.esVariable = data.es_variable;
       form.esServicio = data.es_servicio || false;
       form.esPublico = data.es_publico;
@@ -518,6 +597,7 @@ onMounted(async () => {
       form.variaciones = data.variaciones.map(v => ({
         ...v,
         codigo_barras: v.codigo_barras || '',
+        sku: v.sku || '',
         color: v.color || '#000000',
         imagenPreview: v.imagen_url || null,  // Mostrar imagen existente
         imagen: null                           // null = sin nuevo archivo
@@ -612,6 +692,7 @@ const generarVariaciones = () => {
     return {
       valor,
       codigo_barras: '',
+      sku: '',
       precio: '',
       costo_real: '',
       stock: '',
@@ -626,6 +707,7 @@ const addVariacion = () => {
   form.variaciones.push({
     valor: '',
     codigo_barras: '',
+    sku: '',
     precio: '',
     costo_real: '',
     stock: '',
@@ -795,6 +877,10 @@ const guardar = async () => {
     fd.append('peso',           form.peso || '');
     fd.append('numero_serie',   form.numero_serie || '');
     fd.append('codigo_barras',  form.esServicio ? '' : (form.codigo_barras || ''));
+    fd.append('sku',            form.sku || '');
+    fd.append('series',         JSON.stringify(form.esServicio ? [] : form.series));
+    // El número de serie único quedó reemplazado por la lista
+    fd.set('numero_serie',      '');
     fd.append('es_variable',    form.esVariable ? 'true' : 'false');
     fd.append('es_servicio',    form.esServicio ? 'true' : 'false');
     fd.append('es_publico',     form.esPublico ? 'true' : 'false');
@@ -807,6 +893,7 @@ const guardar = async () => {
       const varsForJson = form.variaciones.map(v => ({
         valor:         v.valor,
         codigo_barras: v.codigo_barras ? v.codigo_barras.trim() : null,
+        sku:           v.sku ? v.sku.trim() : null,
         precio:        v.precio,
         costo_real:    v.costo_real,
         stock:         v.stock,

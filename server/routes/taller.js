@@ -88,13 +88,18 @@ router.put('/:id/estado', async (req, res) => {
   }
 });
 
-// PUT /api/taller/:id/detalles — Actualizar piezas y descripción
+// PUT /api/taller/:id/detalles — Actualizar datos, piezas y descripción
 router.put('/:id/detalles', async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    const { descripcion, piezas, costo } = req.body;
+    const { descripcion, piezas, costo, cliente, bicicleta, telefono, servicio } = req.body;
     
     const dataToUpdate = {};
+    // Datos generales: se pueden corregir mientras la orden está en "recibido"
+    if (cliente !== undefined && String(cliente).trim()) dataToUpdate.cliente = String(cliente).trim();
+    if (bicicleta !== undefined) dataToUpdate.bicicleta = bicicleta || null;
+    if (telefono !== undefined) dataToUpdate.telefono = telefono || null;
+    if (servicio !== undefined) dataToUpdate.servicio = servicio || null;
     if (descripcion !== undefined) dataToUpdate.descripcion = descripcion;
     if (piezas !== undefined) dataToUpdate.piezas = piezas;
     if (costo !== undefined) dataToUpdate.costo = parseFloat(costo) || 0;

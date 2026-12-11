@@ -73,6 +73,12 @@
               <div>
                 <p class="text-xs font-medium text-gray-400 dark:text-gray-500 uppercase mb-1">Método de Pago</p>
                 <span class="text-sm font-medium text-gray-800 dark:text-white/90">{{ pedido.metodo_pago }}</span>
+                <p v-for="pg in (pedido.pagos.length > 1 ? pedido.pagos : [])" :key="pg.metodo" class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ pg.metodo }}: ${{ Number(pg.monto).toFixed(2) }}
+                </p>
+                <p v-if="pedido.cambio != null" class="text-xs text-gray-500 dark:text-gray-400">
+                  Recibido ${{ Number(pedido.recibido).toFixed(2) }} · Cambio ${{ Number(pedido.cambio).toFixed(2) }}
+                </p>
               </div>
 
               <div class="col-span-2 sm:col-span-1">
@@ -172,6 +178,9 @@
               <div class="flex-1 min-w-0">
                 <p class="text-sm font-medium text-gray-800 dark:text-white/90 truncate">{{ item.nombre }}</p>
                 <p class="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{{ item.variante }}</p>
+                <p v-if="item.sku || item.serie" class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 font-mono">
+                  <span v-if="item.sku">SKU {{ item.sku }}</span><span v-if="item.sku && item.serie"> · </span><span v-if="item.serie">Serie {{ item.serie }}</span>
+                </p>
                 <div class="flex items-center justify-between mt-1.5">
                   <span class="text-xs text-gray-500 dark:text-gray-400">Cant: {{ item.cantidad }}</span>
                   <span class="text-sm font-semibold text-gray-800 dark:text-white/90">
@@ -319,6 +328,9 @@ const fetchPedido = async () => {
       domicilio: data.domicilio,
       nota: data.notas,
       items: data.items || [],
+      pagos: Array.isArray(data.pagos) ? data.pagos : [],
+      recibido: data.recibido,
+      cambio: data.cambio,
       envio: parseFloat(data.envio),
       total: parseFloat(data.total)
     };
@@ -428,10 +440,15 @@ const imprimirTicket = () => {
     fecha: pedido.value.fecha,
     cliente: pedido.value.cliente,
     metodoPago: pedido.value.metodo_pago,
+    pagos: pedido.value.pagos,
+    recibido: pedido.value.recibido,
+    cambio: pedido.value.cambio,
     canal: pedido.value.canal_venta,
     items: (pedido.value.items || []).map((it) => ({
       nombre: it.nombre,
       variante: it.variante,
+      sku: it.sku || undefined,
+      serie: it.serie || undefined,
       cantidad: it.cantidad,
       precio: parseFloat(it.precio) || 0,
       subtotal: (parseFloat(it.precio) || 0) * it.cantidad,
